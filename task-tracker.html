@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Task Tracker — Production &amp; Office Work</title>
+
+<!-- Firebase (free "Spark" plan: Authentication + Firestore) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+  :root{
+    --navy:#132A44; --navy-2:#1A3A5C; --blue:#2E6DA4; --teal:#17748A;
+    --bg:#EEF2F6; --card:#FFFFFF; --ink:#1C2733; --ink-dim:#5B6B7C; --line:#DCE3EA;
+    --green-bg:#D5F5E3; --green-ink:#1E8449; --yellow-bg:#FFF9C4; --yellow-ink:#8A6D00;
+    --amber-bg:#FFF3CD; --red-bg:#FDECEA; --red-ink:#C0392B; --radius:10px;
+    --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--ink); -webkit-font-smoothing:antialiased;}
+  #app{min-height:100vh; display:flex; flex-direction:column;}
+
+  .topbar{background:linear-gradient(135deg, var(--navy) 0%, var(--navy-2) 100%); color:#fff; padding:14px 22px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; box-shadow:0 2px 8px rgba(0,0,0,0.15);}
+  .brand{display:flex; align-items:center; gap:10px;}
+  .brand .icon{font-size:26px;}
+  .brand h1{font-size:17px; margin:0; font-weight:700; letter-spacing:.2px;}
+  .brand .sub{font-size:11px; color:#B9CBDD; margin-top:1px;}
+  .top-right{display:flex; align-items:center; gap:14px; font-size:12px; color:#CFE0EF;}
+  .clock{font-family:var(--mono); font-size:12px; background:rgba(255,255,255,0.08); padding:6px 10px; border-radius:8px;}
+  .btn{border:none; cursor:pointer; font-weight:600; border-radius:8px; padding:8px 14px; font-size:13px; transition:filter .15s, transform .05s; display:inline-flex; align-items:center; gap:6px;}
+  .btn:active{transform:translateY(1px);}
+  .btn:disabled{opacity:.55; cursor:default;}
+  .btn-primary{background:var(--teal); color:#fff;}
+  .btn-primary:hover{filter:brightness(1.08);}
+  .btn-ghost{background:rgba(255,255,255,0.12); color:#fff;}
+  .btn-ghost:hover{background:rgba(255,255,255,0.2);}
+  .btn-outline{background:#fff; color:var(--navy-2); border:1px solid var(--line);}
+  .btn-outline:hover{background:#F5F8FB;}
+  .btn-sm{padding:5px 10px; font-size:12px; border-radius:6px;}
+  .btn-danger{background:var(--red-bg); color:var(--red-ink);}
+
+  .tabs{display:flex; gap:4px; background:#0F2438; padding:0 18px; overflow-x:auto;}
+  .tab{padding:11px 16px; font-size:13px; font-weight:600; color:#9FB4C8; cursor:pointer; border-bottom:3px solid transparent; white-space:nowrap; display:flex; align-items:center; gap:6px;}
+  .tab:hover{color:#fff;}
+  .tab.active{color:#fff; border-bottom-color:var(--teal);}
+  .tab .badge{background:rgba(255,255,255,0.15); color:#fff; font-size:10px; padding:1px 6px; border-radius:10px; font-weight:700;}
+
+  main{flex:1; padding:20px 22px 60px; max-width:1500px; margin:0 auto; width:100%;}
+  .panel-head{display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:14px;}
+  .panel-title{font-size:18px; font-weight:800; color:var(--navy-2);}
+  .panel-title .emoji{margin-right:6px;}
+  .toolbar{display:flex; gap:8px; flex-wrap:wrap; align-items:center;}
+  select, input[type=text], input[type=email], input[type=password], input[type=date], input[type=search], input[type=number], textarea{
+    font-family:inherit; font-size:13px; border:1px solid var(--line); border-radius:7px; padding:7px 10px; background:#fff; color:var(--ink);
+  }
+  select:focus, input:focus, textarea:focus{outline:2px solid var(--teal); outline-offset:1px;}
+  label.field-label{font-size:11px; font-weight:700; color:var(--ink-dim); text-transform:uppercase; letter-spacing:.4px; display:block; margin-bottom:4px;}
+  .card{background:var(--card); border-radius:var(--radius); border:1px solid var(--line); box-shadow:0 1px 3px rgba(20,40,60,0.05);}
+
+  .table-wrap{overflow-x:auto; border-radius:var(--radius); border:1px solid var(--line); background:#fff;}
+  table{border-collapse:collapse; width:100%; font-size:13px; min-width:900px;}
+  thead th{background:var(--teal); color:#fff; text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.4px; padding:10px 10px; position:sticky; top:0; white-space:nowrap;}
+  tbody td{padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:top;}
+  tbody tr:last-child td{border-bottom:none;}
+  tbody tr.row-completed{background:var(--green-bg);}
+  tbody tr.row-running{background:var(--yellow-bg);}
+  tbody tr.row-pending-alt{background:#F9FAFB;}
+  .cell-notes{max-width:260px;}
+  .cell-notes textarea{width:100%; min-height:34px; resize:vertical; font-size:12px; line-height:1.35; background:transparent; border-color:transparent;}
+  .cell-notes textarea:hover, .cell-notes textarea:focus{background:#fff; border-color:var(--line);}
+  .task-title{font-weight:700; color:var(--ink);}
+  .sub-title{color:var(--ink-dim); font-size:12px; white-space:pre-wrap; margin-top:2px; max-width:280px;}
+  .line-chip{display:inline-block; background:#E7EEF4; color:var(--navy-2); font-weight:700; font-size:11px; padding:3px 8px; border-radius:20px; white-space:nowrap;}
+  .star-btn{background:none; border:none; cursor:pointer; font-size:16px; line-height:1; padding:2px;}
+  .star-btn.on{color:#E8A400;}
+  .star-btn.off{color:#C9D2DB;}
+  .status-select{font-weight:700; font-size:12px; border-radius:6px; padding:5px 8px; border:1px solid rgba(0,0,0,0.12);}
+  .status-select.st-Pending{background:#fff; color:var(--ink-dim);}
+  .status-select.st-Running{background:var(--yellow-bg); color:var(--yellow-ink);}
+  .status-select.st-Completed{background:var(--green-bg); color:var(--green-ink);}
+  .pct-bar{width:60px; height:6px; background:#E5EAEF; border-radius:4px; overflow:hidden; display:inline-block; vertical-align:middle; margin-right:6px;}
+  .pct-bar > i{display:block; height:100%; background:var(--teal);}
+  .delayed-flag{color:var(--red-ink); font-weight:700; font-size:11px;}
+  .muted{color:var(--ink-dim); font-size:12px;}
+  .icon-btn{background:none; border:none; cursor:pointer; color:var(--ink-dim); font-size:14px; padding:3px 5px; border-radius:5px;}
+  .icon-btn:hover{background:#EDF1F5; color:var(--red-ink);}
+  .empty-state{padding:50px 20px; text-align:center; color:var(--ink-dim);}
+  .empty-state .big{font-size:34px; margin-bottom:8px;}
+
+  .dash-grid{display:grid; grid-template-columns:repeat(auto-fit, minmax(220px,1fr)); gap:14px; margin-bottom:20px;}
+  .stat-card{background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:16px 18px;}
+  .stat-card .label{font-size:11px; text-transform:uppercase; letter-spacing:.4px; color:var(--ink-dim); font-weight:700;}
+  .stat-card .value{font-size:28px; font-weight:800; color:var(--navy-2); margin-top:4px;}
+  .legend{display:flex; gap:16px; flex-wrap:wrap; margin-top:14px; font-size:12px; color:var(--ink-dim);}
+  .legend span{display:inline-flex; align-items:center; gap:6px;}
+  .legend i{width:12px; height:12px; border-radius:3px; display:inline-block;}
+
+  .modal-backdrop{position:fixed; inset:0; background:rgba(15,25,35,0.55); display:none; align-items:center; justify-content:center; z-index:100; padding:20px;}
+  .modal-backdrop.open{display:flex;}
+  .modal{background:#fff; border-radius:14px; width:100%; max-width:460px; max-height:88vh; overflow-y:auto; box-shadow:0 20px 60px rgba(0,0,0,0.3);}
+  .modal-header{padding:16px 20px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between;}
+  .modal-header h3{margin:0; font-size:15px; color:var(--navy-2);}
+  .modal-body{padding:18px 20px;}
+  .modal-footer{padding:14px 20px; border-top:1px solid var(--line); display:flex; justify-content:flex-end; gap:8px;}
+  .field{margin-bottom:14px;}
+  .field input, .field select, .field textarea{width:100%;}
+  .field textarea{min-height:60px; resize:vertical;}
+  .row-2{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+  .close-x{background:none; border:none; font-size:18px; cursor:pointer; color:var(--ink-dim);}
+  .fmt-row{display:flex; gap:8px; margin-bottom:14px;}
+  .fmt-btn{flex:1; padding:10px; border:2px solid var(--line); border-radius:8px; background:#fff; text-align:center; font-weight:700; font-size:12.5px; cursor:pointer; color:var(--ink-dim);}
+  .fmt-btn.selected{border-color:var(--green-ink); background:var(--green-bg); color:var(--green-ink);}
+  .info-box{background:#E8F4FD; border-left:3px solid var(--blue); padding:9px 11px; border-radius:6px; font-size:11.5px; color:#3B4B5A; line-height:1.6; margin-bottom:14px;}
+
+  #toast-host{position:fixed; bottom:20px; right:20px; display:flex; flex-direction:column; gap:8px; z-index:200;}
+  .toast{background:var(--navy); color:#fff; padding:11px 16px; border-radius:8px; font-size:13px; box-shadow:0 8px 20px rgba(0,0,0,0.25); max-width:340px; animation:toastin .2s ease-out;}
+  @keyframes toastin{from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:translateY(0);}}
+
+  .checkbox-row{display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--ink-dim); cursor:pointer; user-select:none;}
+  .checkbox-row input{cursor:pointer;}
+  footer.app-footer{text-align:center; font-size:11.5px; color:var(--ink-dim); padding:16px;}
+
+  @media (max-width:640px){ main{padding:14px 12px 50px;} .row-2{grid-template-columns:1fr;} }
+
+  #print-export{display:none;}
+  @media print{
+    body *{visibility:hidden;}
+    #print-export, #print-export *{visibility:visible;}
+    #print-export{display:block !important; position:absolute; top:0; left:0; width:100%; padding:20px;}
+    #print-export table{width:100%; border-collapse:collapse; font-size:10px;}
+    #print-export th, #print-export td{border:1px solid #999; padding:5px;}
+    #print-export th{background:#1A3A5C !important; color:#fff !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  }
+
+  /* Login / Signup / Setup */
+  .login-wrap{min-height:100vh; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg, var(--navy) 0%, var(--navy-2) 55%, var(--teal) 130%); padding:20px;}
+  .login-card{background:#fff; border-radius:16px; width:100%; max-width:400px; box-shadow:0 24px 70px rgba(0,0,0,0.35); padding:30px 28px 26px; text-align:center;}
+  .login-card .icon{font-size:38px;}
+  .login-card h1{font-size:18px; color:var(--navy-2); margin:6px 0 2px;}
+  .login-card .tag{font-size:12px; color:var(--ink-dim); margin-bottom:20px;}
+  .login-card .field{text-align:left;}
+  .login-card input{width:100%;}
+  .login-toggle{font-size:12.5px; color:var(--ink-dim); margin-top:14px;}
+  .login-toggle a{color:var(--teal); font-weight:700; cursor:pointer; text-decoration:none;}
+  .login-toggle a:hover{text-decoration:underline;}
+  .login-error{background:var(--red-bg); color:var(--red-ink); font-size:12.5px; padding:9px 11px; border-radius:7px; margin-bottom:14px; display:none; text-align:left;}
+  .login-error.show{display:block;}
+  .login-btn{width:100%; justify-content:center; padding:11px; font-size:14px; margin-top:4px;}
+  .user-chip{display:flex; align-items:center; gap:8px; background:rgba(255,255,255,0.1); padding:6px 10px 6px 12px; border-radius:20px; font-size:12px; color:#EAF2F8;}
+  .setup-card{background:#fff; border-radius:16px; width:100%; max-width:620px; box-shadow:0 24px 70px rgba(0,0,0,0.35); padding:30px 34px; text-align:left;}
+  .setup-card h1{font-size:19px; color:var(--navy-2); margin:0 0 4px;}
+  .setup-card ol{padding-left:20px; line-height:2; font-size:13.5px;}
+  .setup-card code{background:#F0F3F6; padding:2px 6px; border-radius:5px; font-size:12px; font-family:var(--mono);}
+  .setup-card pre{background:#0F2438; color:#D4E4F0; padding:14px 16px; border-radius:8px; font-size:12px; overflow-x:auto; line-height:1.6;}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast-host"></div>
+<div id="print-export"></div>
+
+<script>
+/* ════════════════════════════════════════════════════════════════
+   PRODUCTION / OFFICE WORK TASK TRACKER — Web App (Firebase edition)
+   Multi-user via Firebase Authentication (email/password).
+   Each user's data lives in Firestore, isolated by their own UID —
+   works across any device/browser once they log in.
+   Timezone used throughout: Asia/Dhaka (Bangladesh)
+   ════════════════════════════════════════════════════════════════ */
+
+/* ─────────────────────────────────────────────────────────────
+   1) PASTE YOUR FIREBASE CONFIG HERE
+   Get this from: Firebase Console → Project Settings → General
+   → "Your apps" → Web app → SDK setup and configuration
+   ───────────────────────────────────────────────────────────── */
+const firebaseConfig = {
+  apiKey: "AIzaSyAJG5NgyWUuAyVldKezmjIFfSkWhTr_Suw",
+  authDomain: "task-tracker-25d2b.firebaseapp.com",
+  projectId: "task-tracker-25d2b",
+  storageBucket: "task-tracker-25d2b.firebasestorage.app",
+  messagingSenderId: "215671080216",
+  appId: "1:215671080216:web:89a6b9dc8a5126ca890a6d"
+};
+const FIREBASE_CONFIGURED = firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith("PASTE_");
+
+let fbApp = null, auth = null, db = null;
+if(FIREBASE_CONFIGURED){
+  fbApp = firebase.initializeApp(firebaseConfig);
+  auth = firebase.auth();
+  db = firebase.firestore();
+}
+
+const LINE_OPTIONS = [
+  "HOD Task","DHOD Task","CBO Task","QM Works","QM Departmental Work","Meeting",
+  "Internal Assembly","Final Assembly","Stator","Stator Cap","Lower Shell","Upper Shell",
+  "Shell welding","Rotor Ring","Spacing sleeve","Power press","TDA","Data Monitoring",
+  "Customer Related Issues","Customer Support","External Assembly","Suction muffler",
+  "Footstrap","Plastic cap","Oil pickup screw","Oil pickup spring","Counter Weight",
+  "Project","Study","OLP","PTC"
+];
+
+let state = null;
+let activeTab = "master";
+let storageAvailable = true;
+let saveTimer = null;
+let currentUser = null;     // Firebase user object
+let loginMode = "login";    // "login" | "signup"
+let authBusy = false;
+
+/* ── Utilities ─────────────────────────────────────────── */
+function uid(prefix){ return prefix + "_" + Math.random().toString(36).slice(2,9) + Date.now().toString(36).slice(-4); }
+function esc(s){ return (s===null||s===undefined) ? "" : String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function nowDhaka(){ return new Date(new Date().toLocaleString('en-US', {timeZone:'Asia/Dhaka'})); }
+function dhakaDateStr(d){ return new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Dhaka', year:'numeric', month:'2-digit', day:'2-digit'}).format(d); }
+function dhakaWeekday(d){ return new Intl.DateTimeFormat('en-US', {timeZone:'Asia/Dhaka', weekday:'long'}).format(d); }
+function dhakaDayOfMonth(d){ return parseInt(new Intl.DateTimeFormat('en-US', {timeZone:'Asia/Dhaka', day:'numeric'}).format(d), 10); }
+function dhakaTimeStr(d){ return new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Dhaka', hour:'2-digit', minute:'2-digit', hour12:false}).format(d); }
+function dhakaFullStamp(d){ return dhakaDateStr(d) + " " + dhakaTimeStr(d); }
+function fmtDateHuman(iso){
+  if(!iso) return "—";
+  const [y,m,dd] = iso.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m-1, dd));
+  return d.toLocaleDateString('en-GB', {day:'2-digit', month:'short', year:'2-digit', timeZone:'UTC'});
+}
+function daysBetween(a,b){
+  const [ay,am,ad]=a.split("-").map(Number), [by,bm,bd]=b.split("-").map(Number);
+  const da=Date.UTC(ay,am-1,ad), db2=Date.UTC(by,bm-1,bd);
+  return Math.round((db2-da)/86400000);
+}
+function todayStr(){ return dhakaDateStr(nowDhaka()); }
+function friendlyAuthError(e){
+  const code = e && e.code || "";
+  const map = {
+    'auth/email-already-in-use': 'An account with this email already exists — try logging in instead.',
+    'auth/invalid-email': 'Please enter a valid email address.',
+    'auth/weak-password': 'Password should be at least 6 characters.',
+    'auth/user-not-found': 'No account found with this email.',
+    'auth/wrong-password': 'Incorrect password.',
+    'auth/invalid-credential': 'Incorrect email or password.',
+    'auth/too-many-requests': 'Too many attempts — please wait a moment and try again.',
+    'auth/network-request-failed': 'Network error — check your internet connection.'
+  };
+  return map[code] || (e && e.message) || "Something went wrong. Please try again.";
+}
+
+/* ── Data model helpers ────────────────────────────────── */
+function emptyState(){
+  return { tasks: [], recurring: [], dailyLog: [], hideCompleted: false, lastMorningRun: null, lastHourlyHide: null };
+}
+function backfillState(){
+  if(!state.tasks) state.tasks = [];
+  if(!state.recurring) state.recurring = [];
+  if(!state.dailyLog) state.dailyLog = [];
+  if(state.hideCompleted === undefined) state.hideCompleted = false;
+}
+
+/* ── Firestore persistence (per logged-in user) ───────────── */
+function userDocRef(){ return db.collection('taskTrackerUsers').doc(currentUser.uid); }
+async function loadState(){
+  try{
+    const snap = await userDocRef().get();
+    if(snap.exists && snap.data().payload){
+      state = JSON.parse(snap.data().payload);
+      backfillState();
+    } else {
+      state = emptyState();
+      await persist();
+    }
+    storageAvailable = true;
+  }catch(e){
+    console.error("Load error", e);
+    storageAvailable = false;
+    state = emptyState();
+    toast("⚠ Could not reach the database — check your Firestore setup/rules.");
+  }
+}
+async function persist(){
+  if(!currentUser || !db) return;
+  try{
+    await userDocRef().set({ payload: JSON.stringify(state), updatedAt: new Date().toISOString() });
+    storageAvailable = true;
+  }catch(e){
+    storageAvailable = false;
+    console.error("Save error", e);
+  }
+}
+function save(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persist, 400);
+}
+function clearAllTasks(){ state.tasks = []; save(); }
+function clearAllRecurring(){ state.recurring = []; save(); }
+function clearAllLog(){ state.dailyLog = []; save(); }
+
+/* ── Toast ─────────────────────────────────────────────── */
+function toast(msg){
+  const host = document.getElementById('toast-host');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  host.appendChild(el);
+  setTimeout(()=>{ el.remove(); }, 4200);
+}
+
+/* ── Derived task fields ───────────────────────────────── */
+function pctDone(status){ return status === "Completed" ? 1 : status === "Running" ? 0.5 : 0; }
+function isDelayed(t){
+  if(t.status === "Completed") return false;
+  if(!t.end) return false;
+  return t.end < todayStr();
+}
+function duration(t){
+  const end = t.end || todayStr();
+  return Math.max(0, daysBetween(t.start, end));
+}
+function daysOverdue(t){
+  if(!isDelayed(t)) return 0;
+  return Math.max(0, daysBetween(t.end, todayStr()));
+}
+
+/* ── Daily log ─────────────────────────────────────────── */
+function logChange({line, task, subtask, oldStatus, newStatus, notes, ref}){
+  const now = nowDhaka();
+  state.dailyLog.push({
+    id: uid("L"), date: dhakaDateStr(now),
+    line: line||"", task: task||"", subtask: subtask||"",
+    oldStatus: oldStatus||"", newStatus: newStatus||"",
+    updatedBy: (currentUser && currentUser.email) || "You", notes: notes||"",
+    timestamp: dhakaFullStamp(now), ref: ref||""
+  });
+}
+
+/* ── Core actions (mirrors the original Apps Script Code.gs) ── */
+function addTask({line, task, subtask, status}){
+  const t = todayStr();
+  const newTask = {
+    id: uid("T"), line: (line||"").trim(), task: (task||"").trim(), subtask: (subtask||"").trim(),
+    start: t, end: status === "Completed" ? t : null,
+    status: status || "Pending", starred: false,
+    updated: nowDhaka().toISOString(), notes: ""
+  };
+  state.tasks.unshift(newTask);
+  save();
+  toast(`✅ Task added to Master Tracker. Star it ★ to include in Today's Work.`);
+  return newTask;
+}
+function deleteTask(id){ state.tasks = state.tasks.filter(t => t.id !== id); save(); }
+function updateStatus(id, newStatus){
+  const t = state.tasks.find(x => x.id === id);
+  if(!t) return;
+  const oldStatus = t.status;
+  const today = todayStr();
+  t.status = newStatus;
+  if(newStatus === "Completed" && !t.end){ t.end = today; }
+  if(oldStatus === "Completed" && newStatus !== "Completed"){ t.end = null; }
+  t.updated = nowDhaka().toISOString();
+  logChange({line:t.line, task:t.task, subtask:t.subtask, oldStatus, newStatus, notes:t.notes, ref:t.id});
+  save();
+  toast(`"${t.subtask || t.task}" → ${newStatus} | Master Tracker updated ✔`);
+}
+function toggleStar(id){ const t = state.tasks.find(x => x.id === id); if(t){ t.starred = !t.starred; save(); } }
+function updateNotes(id, notes){ const t = state.tasks.find(x => x.id === id); if(t){ t.notes = notes; save(); } }
+function updateEndDate(id, val){ const t = state.tasks.find(x => x.id === id); if(t){ t.end = val || null; save(); render(); } }
+function markAllTodayCompleted(){
+  const list = todaysWorkList();
+  list.forEach(t => updateStatus(t.id, "Completed"));
+  toast(`✅ ${list.length} task(s) in Today's Work marked Completed and synced.`);
+}
+
+/* ── Today's Work (computed view, mirrors rebuildTodaySheet) ── */
+function todaysWorkList(){
+  const t = todayStr();
+  return state.tasks.filter(task => {
+    if(!task.starred) return false;
+    if(task.status === "Completed"){
+      if(!task.end) return false;
+      if(task.end !== t) return false;
+    }
+    return true;
+  }).sort((a,b) => {
+    const order = {Running:0, Pending:1, Completed:2};
+    return (order[a.status] ?? 3) - (order[b.status] ?? 3);
+  });
+}
+
+/* ── Recurring task engine (mirrors processRecurringTasks) ───── */
+function processRecurringTasks(){
+  const now = nowDhaka();
+  const today = dhakaDateStr(now);
+  const dayOfWeek = dhakaWeekday(now);
+  const dateOfMon = dhakaDayOfMonth(now);
+  let added = 0;
+  state.recurring.forEach(rec => {
+    if(!rec.active) return;
+    if(rec.startFrom && rec.startFrom > today) return;
+    if(rec.lastAdded === today) return;
+    let isDue = false;
+    const type = (rec.type||"").trim().toLowerCase();
+    if(type === "daily") isDue = true;
+    else if(type === "weekly") isDue = (rec.dayOfWeek||"").toLowerCase() === dayOfWeek.toLowerCase();
+    else if(type === "monthly") isDue = parseInt(rec.dateOfMonth) === dateOfMon;
+    if(!isDue) return;
+    const alreadyToday = state.tasks.some(t => t.line===rec.line && t.task===rec.task && t.subtask===rec.subtask && t.start===today);
+    if(alreadyToday){ rec.lastAdded = today; return; }
+    const newTask = {
+      id: uid("T"), line: rec.line, task: rec.task, subtask: rec.subtask,
+      start: today, end: null, status: rec.status || "Pending",
+      starred: !!rec.starred, updated: now.toISOString(), notes: rec.notes || ""
+    };
+    state.tasks.unshift(newTask);
+    rec.lastAdded = today;
+    rec.timesAdded = (rec.timesAdded || 0) + 1;
+    logChange({line:rec.line, task:rec.task, subtask:rec.subtask, oldStatus:"", newStatus:newTask.status,
+      notes:`🔁 Recurring (${rec.type}) — auto-added`, ref:newTask.id});
+    added++;
+  });
+  save();
+  return added;
+}
+function runRecurringNow(){
+  const added = processRecurringTasks();
+  toast(added > 0 ? `🔁 ${added} recurring task(s) added to Master Tracker.` : "🔁 No recurring tasks due today.");
+  render();
+}
+function runMorningRoutine(silent){
+  const added = processRecurringTasks();
+  state.lastMorningRun = todayStr();
+  save();
+  if(!silent) toast(`🌅 Morning routine complete — ${added} recurring task(s) added.`);
+}
+function maybeRunAutomation(){
+  const now = nowDhaka();
+  const today = dhakaDateStr(now);
+  const hour = parseInt(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dhaka', hour:'2-digit', hour12:false}).format(now),10);
+  if(hour >= 7 && state.lastMorningRun !== today){ runMorningRoutine(true); render(); }
+  const hourKey = today + "-" + hour;
+  if(state.lastHourlyHide !== hourKey){
+    state.lastHourlyHide = hourKey;
+    state.hideCompleted = true;
+    save();
+  }
+}
+
+/* ── Export ────────────────────────────────────────────── */
+function exportFiltered(fromStr, toStr){
+  return state.tasks.filter(t => {
+    if(t.status !== "Completed") return true;
+    if(!t.end) return false;
+    return t.end >= fromStr && t.end <= toStr;
+  });
+}
+const EXPORT_HEADERS = ["Line","Task","Sub-Task","Start Date","End Date","Duration (days)","Status","Priority","% Done","Delayed?","Days Overdue","Last Updated","Notes"];
+function exportRow(t){
+  return [
+    t.line, t.task, t.subtask, fmtDateHuman(t.start), fmtDateHuman(t.end),
+    duration(t), t.status, t.starred ? "★" : "", Math.round(pctDone(t.status)*100)+"%",
+    isDelayed(t) ? "Yes" : "No", daysOverdue(t), t.updated ? fmtDateHuman(t.updated.slice(0,10)) : "", t.notes || ""
+  ];
+}
+function doExportExcel(fromStr, toStr){
+  const filtered = exportFiltered(fromStr, toStr);
+  if(filtered.length === 0){ toast("No tasks found for the selected date range."); return; }
+  const rows = [EXPORT_HEADERS, ...filtered.map(exportRow)];
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{wch:16},{wch:30},{wch:34},{wch:11},{wch:11},{wch:10},{wch:11},{wch:8},{wch:8},{wch:9},{wch:11},{wch:12},{wch:34}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Task Export");
+  const stamp = dhakaDateStr(nowDhaka()).replace(/-/g,"") + "_" + dhakaTimeStr(nowDhaka()).replace(":","");
+  XLSX.writeFile(wb, `Task_Export_${stamp}.xlsx`);
+  toast(`⬇️ Exported ${filtered.length} task(s) to Excel.`);
+}
+function doExportPDF(fromStr, toStr){
+  const filtered = exportFiltered(fromStr, toStr);
+  if(filtered.length === 0){ toast("No tasks found for the selected date range."); return; }
+  const host = document.getElementById('print-export');
+  host.innerHTML = `
+    <h2 style="color:#1A3A5C;">Task Tracker — Export Report</h2>
+    <p style="color:#555;">Completed tasks: ${fromStr} to ${toStr} · All Running &amp; Pending tasks included</p>
+    <p style="color:#888; font-size:11px;">Exported ${dhakaFullStamp(nowDhaka())} · Total tasks: ${filtered.length}</p>
+    <table><thead><tr>${EXPORT_HEADERS.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead>
+    <tbody>${filtered.map(t => `<tr>${exportRow(t).map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  window.print();
+}
+
+/* ── Rendering ─────────────────────────────────────────── */
+function render(){
+  const app = document.getElementById('app');
+  app.innerHTML = `
+    ${renderTopbar()}
+    ${renderTabs()}
+    <main>${renderTab()}</main>
+    <footer class="app-footer">🏭 Task Tracker — automation runs on Asia/Dhaka time · data saved to your account's private cloud database${storageAvailable ? "" : " (⚠ database unreachable — changes may not be saved)"}</footer>
+  `;
+  bindGlobalEvents();
+}
+function renderTopbar(){
+  const now = nowDhaka();
+  return `
+  <div class="topbar">
+    <div class="brand">
+      <div class="icon">🏭</div>
+      <div><h1>Task Tracker</h1><div class="sub">Master Tracker · Today's Work · Dashboard · Daily Log · Recurring</div></div>
+    </div>
+    <div class="top-right">
+      <div class="clock" title="Asia/Dhaka time">🕐 ${dhakaDateStr(now)} ${dhakaTimeStr(now)} (Dhaka)</div>
+      <button class="btn btn-ghost btn-sm" id="btn-run-morning">🔁 Run Recurring Now</button>
+      <button class="btn btn-primary btn-sm" id="btn-export-open">📤 Export</button>
+      <div class="user-chip" title="Logged in">👤 ${esc(currentUser.email)} <button class="btn btn-ghost btn-sm" id="btn-logout" style="padding:3px 9px;">Log out</button></div>
+    </div>
+  </div>`;
+}
+function renderTabs(){
+  const tabs = [
+    ["master","📋","Master Tracker", state.tasks.length],
+    ["today","⭐","Today's Work", todaysWorkList().length],
+    ["dashboard","📊","Dashboard", null],
+    ["log","📅","Daily Log", state.dailyLog.length],
+    ["recurring","🔁","Recurring Tasks", state.recurring.length],
+  ];
+  return `<div class="tabs">${tabs.map(([id,icon,label,count]) => `
+    <div class="tab ${activeTab===id?'active':''}" data-tab="${id}">
+      <span>${icon}</span><span>${label}</span>${count!==null ? `<span class="badge">${count}</span>` : ""}
+    </div>`).join("")}</div>`;
+}
+function renderTab(){
+  if(activeTab === "master") return renderMaster();
+  if(activeTab === "today") return renderToday();
+  if(activeTab === "dashboard") return renderDashboard();
+  if(activeTab === "log") return renderLog();
+  if(activeTab === "recurring") return renderRecurring();
+  return "";
+}
+
+/* ── Master Tracker tab ────────────────────────────────── */
+let masterFilterLine = "";
+let masterFilterStatus = "";
+let masterSearch = "";
+function renderMaster(){
+  let list = state.tasks.slice();
+  if(masterFilterLine) list = list.filter(t => t.line === masterFilterLine);
+  if(masterFilterStatus) list = list.filter(t => t.status === masterFilterStatus);
+  if(masterSearch){
+    const q = masterSearch.toLowerCase();
+    list = list.filter(t => (t.task+" "+t.subtask+" "+t.line).toLowerCase().includes(q));
+  }
+  if(state.hideCompleted) list = list.filter(t => t.status !== "Completed");
+  const lines = [...new Set(state.tasks.map(t=>t.line))].sort();
+  const rows = list.map((t,idx) => {
+    const rowClass = t.status === "Completed" ? "row-completed" : t.status === "Running" ? "row-running" : (idx%2===1 ? "row-pending-alt" : "");
+    return `
+    <tr class="${rowClass}" data-id="${t.id}">
+      <td><span class="line-chip">${esc(t.line)}</span></td>
+      <td><div class="task-title">${esc(t.task)}</div><div class="sub-title">${esc(t.subtask)}</div></td>
+      <td>${fmtDateHuman(t.start)}</td>
+      <td><input type="date" class="end-date-input" data-id="${t.id}" value="${t.end||''}" style="font-size:11px; padding:4px 6px;"></td>
+      <td>${duration(t)}d</td>
+      <td>
+        <select class="status-select st-${t.status}" data-action="status" data-id="${t.id}">
+          <option value="Pending" ${t.status==='Pending'?'selected':''}>Pending</option>
+          <option value="Running" ${t.status==='Running'?'selected':''}>Running</option>
+          <option value="Completed" ${t.status==='Completed'?'selected':''}>Completed</option>
+        </select>
+      </td>
+      <td style="text-align:center;"><button class="star-btn ${t.starred?'on':'off'}" data-action="star" data-id="${t.id}" title="Toggle priority">★</button></td>
+      <td><span class="pct-bar"><i style="width:${pctDone(t.status)*100}%"></i></span>${Math.round(pctDone(t.status)*100)}%</td>
+      <td>${isDelayed(t) ? `<span class="delayed-flag">⚠ ${daysOverdue(t)}d</span>` : `<span class="muted">—</span>`}</td>
+      <td class="muted" style="white-space:nowrap;">${t.updated ? fmtDateHuman(t.updated.slice(0,10)) : "—"}</td>
+      <td class="cell-notes"><textarea data-action="notes" data-id="${t.id}" placeholder="Add note…">${esc(t.notes)}</textarea></td>
+      <td><button class="icon-btn" data-action="delete" data-id="${t.id}" title="Delete task">🗑</button></td>
+    </tr>`;
+  }).join("");
+  return `
+  <div class="panel-head">
+    <div class="panel-title"><span class="emoji">📋</span>Master Tracker</div>
+    <div class="toolbar">
+      <input type="search" id="master-search" placeholder="Search tasks…" value="${esc(masterSearch)}" style="width:180px;">
+      <select id="filter-line"><option value="">All Lines</option>${lines.map(l=>`<option value="${esc(l)}" ${masterFilterLine===l?'selected':''}>${esc(l)}</option>`).join("")}</select>
+      <select id="filter-status">
+        <option value="">All Statuses</option>
+        <option value="Pending" ${masterFilterStatus==='Pending'?'selected':''}>Pending</option>
+        <option value="Running" ${masterFilterStatus==='Running'?'selected':''}>Running</option>
+        <option value="Completed" ${masterFilterStatus==='Completed'?'selected':''}>Completed</option>
+      </select>
+      <label class="checkbox-row"><input type="checkbox" id="hide-completed" ${state.hideCompleted?'checked':''}> Hide completed</label>
+      <button class="btn btn-danger btn-sm" id="btn-clear-tasks">🗑 Clear All</button>
+      <button class="btn btn-primary btn-sm" id="btn-add-task">➕ Add Task</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Line</th><th>Task / Sub-Task</th><th>Start</th><th>End</th><th>Duration</th><th>Status</th><th>★</th><th>% Done</th><th>Delayed</th><th>Updated</th><th>Notes</th><th></th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="12"><div class="empty-state"><div class="big">📋</div>No tasks yet. Click "Add Task" to get started.</div></td></tr>`}</tbody>
+    </table>
+  </div>`;
+}
+
+/* ── Today's Work tab ──────────────────────────────────── */
+function renderToday(){
+  const list = todaysWorkList();
+  const rows = list.map((t,idx) => {
+    const rowClass = t.status === "Completed" ? "row-completed" : t.status === "Running" ? "row-running" : (idx%2===1 ? "row-pending-alt" : "");
+    return `
+    <tr class="${rowClass}" data-id="${t.id}">
+      <td class="muted">${idx+1}</td>
+      <td><span class="line-chip">${esc(t.line)}</span></td>
+      <td><div class="task-title">${esc(t.task)}</div><div class="sub-title">${esc(t.subtask)}</div></td>
+      <td>${fmtDateHuman(t.start)}</td>
+      <td><span class="status-select st-${t.status}" style="cursor:default; display:inline-block;">${t.status}</span></td>
+      <td>
+        <select class="status-select st-${t.status}" data-action="status" data-id="${t.id}" style="background:var(--amber-bg); font-weight:800;">
+          <option value="Pending" ${t.status==='Pending'?'selected':''}>Pending</option>
+          <option value="Running" ${t.status==='Running'?'selected':''}>Running</option>
+          <option value="Completed" ${t.status==='Completed'?'selected':''}>Completed</option>
+        </select>
+      </td>
+      <td>${Math.round(pctDone(t.status)*100)}%</td>
+      <td class="cell-notes"><textarea data-action="notes" data-id="${t.id}" placeholder="Add note…">${esc(t.notes)}</textarea></td>
+      <td>${t.status==='Completed' ? '✅ Done' : ''}</td>
+    </tr>`;
+  }).join("");
+  return `
+  <div class="panel-head">
+    <div class="panel-title"><span class="emoji">⭐</span>Today's Work</div>
+    <div class="toolbar">
+      <span class="muted">Starred tasks · updating status here syncs to Master Tracker instantly</span>
+      <button class="btn btn-outline btn-sm" id="btn-mark-all">✅ Mark All Completed</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>#</th><th>Line</th><th>Task / Sub-Task</th><th>Start</th><th>Status</th><th>Update Status Here</th><th>% Done</th><th>Notes / Updates</th><th>Completed?</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="9"><div class="empty-state"><div class="big">⭐</div>No starred tasks due today.<br><span class="muted">Star (★) a task in Master Tracker to see it here.</span></div></td></tr>`}</tbody>
+    </table>
+  </div>`;
+}
+
+/* ── Dashboard tab ─────────────────────────────────────── */
+function renderDashboard(){
+  const byLine = {};
+  state.tasks.forEach(t => {
+    if(!byLine[t.line]) byLine[t.line] = {total:0, completed:0, running:0, pending:0, starred:0, delayed:0};
+    const g = byLine[t.line];
+    g.total++;
+    if(t.status==='Completed') g.completed++; else if(t.status==='Running') g.running++; else g.pending++;
+    if(t.starred) g.starred++;
+    if(isDelayed(t)) g.delayed++;
+  });
+  const lines = Object.keys(byLine).sort();
+  const totals = {total:0,completed:0,running:0,pending:0,starred:0,delayed:0};
+  lines.forEach(l => { Object.keys(totals).forEach(k => totals[k]+=byLine[l][k]); });
+  const rows = lines.map(l => {
+    const g = byLine[l];
+    const pct = g.total ? Math.round((g.completed/g.total)*100) : 0;
+    return `<tr>
+      <td><span class="line-chip">${esc(l)}</span></td>
+      <td>${g.total}</td><td>${g.completed}</td><td>${g.running}</td><td>${g.pending}</td>
+      <td>${pct}%</td><td>${g.delayed ? `<span class="delayed-flag">⚠ ${g.delayed}</span>` : "0"}</td>
+      <td>${g.starred ? "★ "+g.starred : "0"}</td></tr>`;
+  }).join("");
+  const totalPct = totals.total ? Math.round((totals.completed/totals.total)*100) : 0;
+  return `
+  <div class="panel-head"><div class="panel-title"><span class="emoji">📊</span>Dashboard</div></div>
+  <div class="dash-grid">
+    <div class="stat-card"><div class="label">Total Tasks</div><div class="value">${totals.total}</div></div>
+    <div class="stat-card"><div class="label">Completed</div><div class="value" style="color:var(--green-ink)">${totals.completed}</div></div>
+    <div class="stat-card"><div class="label">Running</div><div class="value" style="color:var(--yellow-ink)">${totals.running}</div></div>
+    <div class="stat-card"><div class="label">Pending</div><div class="value">${totals.pending}</div></div>
+    <div class="stat-card"><div class="label">% Complete</div><div class="value">${totalPct}%</div></div>
+    <div class="stat-card"><div class="label">Delayed</div><div class="value" style="color:var(--red-ink)">${totals.delayed}</div></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Line</th><th>Total</th><th>Completed</th><th>Running</th><th>Pending</th><th>% Complete</th><th>Delayed</th><th>★ Starred</th></tr></thead>
+      <tbody>
+        ${rows || `<tr><td colspan="8"><div class="empty-state">No tasks yet.</div></td></tr>`}
+        ${lines.length ? `<tr style="font-weight:800; background:#F5F8FB;"><td>TOTAL</td><td>${totals.total}</td><td>${totals.completed}</td><td>${totals.running}</td><td>${totals.pending}</td><td>${totalPct}%</td><td>${totals.delayed}</td><td>${totals.starred}</td></tr>` : ""}
+      </tbody>
+    </table>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--green-bg); border:1px solid var(--green-ink);"></i> Completed</span>
+    <span><i style="background:var(--yellow-bg); border:1px solid var(--yellow-ink);"></i> Running</span>
+    <span><i style="background:#fff; border:1px solid var(--line);"></i> Pending</span>
+    <span><i style="background:var(--red-bg); border:1px solid var(--red-ink);"></i> Delayed</span>
+  </div>`;
+}
+
+/* ── Daily Log tab ──────────────────────────────────────── */
+let logSearch = "";
+function renderLog(){
+  let list = state.dailyLog.slice().reverse();
+  if(logSearch){
+    const q = logSearch.toLowerCase();
+    list = list.filter(l => (l.line+" "+l.task+" "+l.subtask+" "+l.notes).toLowerCase().includes(q));
+  }
+  const rows = list.map(l => `
+    <tr>
+      <td class="muted" style="white-space:nowrap;">${l.date}</td>
+      <td><span class="line-chip">${esc(l.line)}</span></td>
+      <td><div class="task-title">${esc(l.task)}</div><div class="sub-title">${esc(l.subtask)}</div></td>
+      <td>${l.oldStatus ? esc(l.oldStatus) : '<span class="muted">—</span>'} → <b>${esc(l.newStatus)}</b></td>
+      <td class="muted">${esc(l.updatedBy)}</td>
+      <td class="sub-title" style="max-width:240px;">${esc(l.notes)}</td>
+      <td class="muted" style="white-space:nowrap;">${l.timestamp}</td>
+    </tr>`).join("");
+  return `
+  <div class="panel-head">
+    <div class="panel-title"><span class="emoji">📅</span>Daily Log</div>
+    <div class="toolbar">
+      <input type="search" id="log-search" placeholder="Search log…" value="${esc(logSearch)}" style="width:200px;">
+      <button class="btn btn-danger btn-sm" id="btn-clear-log">🗑 Clear Log</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Date</th><th>Line</th><th>Task / Sub-Task</th><th>Status Change</th><th>Updated By</th><th>Notes</th><th>Timestamp</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="7"><div class="empty-state"><div class="big">📅</div>No status changes logged yet.</div></td></tr>`}</tbody>
+    </table>
+  </div>`;
+}
+
+/* ── Recurring Tasks tab ────────────────────────────────── */
+function renderRecurring(){
+  const rows = state.recurring.map(r => `
+    <tr data-rid="${r.id}">
+      <td><span class="line-chip">${esc(r.line)}</span></td>
+      <td><div class="task-title">${esc(r.task)}</div><div class="sub-title">${esc(r.subtask)}</div></td>
+      <td>${esc(r.type)}</td>
+      <td>${r.type==='Weekly' ? esc(r.dayOfWeek) : r.type==='Monthly' ? esc(String(r.dateOfMonth)) : '<span class="muted">—</span>'}</td>
+      <td style="text-align:center;"><button class="star-btn ${r.starred?'on':'off'}" data-raction="star" data-rid="${r.id}">★</button></td>
+      <td><label class="checkbox-row"><input type="checkbox" data-raction="active" data-rid="${r.id}" ${r.active?'checked':''}> ${r.active?'Yes':'No'}</label></td>
+      <td>${fmtDateHuman(r.startFrom)}</td>
+      <td class="muted">${r.lastAdded ? fmtDateHuman(r.lastAdded) : "—"}</td>
+      <td class="muted">${r.timesAdded||0}</td>
+      <td><button class="icon-btn" data-raction="delete" data-rid="${r.id}" title="Delete">🗑</button></td>
+    </tr>`).join("");
+  return `
+  <div class="panel-head">
+    <div class="panel-title"><span class="emoji">🔁</span>Recurring Tasks</div>
+    <div class="toolbar">
+      <span class="muted">Auto-adds to Master Tracker · runs at 7:00 AM Asia/Dhaka</span>
+      <button class="btn btn-outline btn-sm" id="btn-run-recurring">▶ Run Now</button>
+      <button class="btn btn-danger btn-sm" id="btn-clear-recurring">🗑 Clear All</button>
+      <button class="btn btn-primary btn-sm" id="btn-add-recurring">➕ Add Recurring Task</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Line</th><th>Task / Sub-Task</th><th>Type</th><th>Day / Date</th><th>★</th><th>Active</th><th>Start From</th><th>Last Added</th><th>Times</th><th></th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="10"><div class="empty-state"><div class="big">🔁</div>No recurring tasks yet.</div></td></tr>`}</tbody>
+    </table>
+  </div>
+  <div class="info-box" style="margin-top:14px;">
+    <b>Daily</b> = added every day at 7 AM Dhaka time.<br>
+    <b>Weekly</b> = added on the chosen day of week.<br>
+    <b>Monthly</b> = added on the chosen date of month.<br>
+    Duplicate protection: a recurring task is skipped if it was already added today.
+  </div>`;
+}
+
+/* ── Modals ────────────────────────────────────────────── */
+function openModal(html){
+  let backdrop = document.getElementById('modal-backdrop');
+  if(!backdrop){ backdrop = document.createElement('div'); backdrop.id = 'modal-backdrop'; backdrop.className = 'modal-backdrop'; document.body.appendChild(backdrop); }
+  backdrop.innerHTML = html;
+  backdrop.classList.add('open');
+  backdrop.onclick = (e) => { if(e.target === backdrop) closeModal(); };
+}
+function closeModal(){ const backdrop = document.getElementById('modal-backdrop'); if(backdrop) backdrop.classList.remove('open'); }
+
+function openAddTaskModal(){
+  openModal(`
+    <div class="modal">
+      <div class="modal-header"><h3>➕ Add New Task</h3><button class="close-x" id="modal-close">✕</button></div>
+      <div class="modal-body">
+        <div class="field"><label class="field-label">Line</label>
+          <input list="line-list" id="f-line" placeholder="e.g. Internal Assembly">
+          <datalist id="line-list">${LINE_OPTIONS.map(l=>`<option value="${esc(l)}">`).join("")}</datalist>
+        </div>
+        <div class="field"><label class="field-label">Task</label><input type="text" id="f-task" placeholder="Task name"></div>
+        <div class="field"><label class="field-label">Sub-Task</label><textarea id="f-subtask" placeholder="Details / sub-task"></textarea></div>
+        <div class="field"><label class="field-label">Status</label>
+          <select id="f-status"><option value="Pending">Pending</option><option value="Running">Running</option><option value="Completed">Completed</option></select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" id="modal-cancel">Cancel</button>
+        <button class="btn btn-primary" id="modal-save-task">Add Task</button>
+      </div>
+    </div>`);
+  document.getElementById('modal-close').onclick = closeModal;
+  document.getElementById('modal-cancel').onclick = closeModal;
+  document.getElementById('modal-save-task').onclick = () => {
+    const line = document.getElementById('f-line').value.trim();
+    const task = document.getElementById('f-task').value.trim();
+    const subtask = document.getElementById('f-subtask').value.trim();
+    const status = document.getElementById('f-status').value;
+    if(!line || !task){ toast("Please enter at least a Line and Task."); return; }
+    addTask({line, task, subtask, status});
+    closeModal();
+    render();
+  };
+}
+
+function openAddRecurringModal(){
+  openModal(`
+    <div class="modal">
+      <div class="modal-header"><h3>➕ Add Recurring Task</h3><button class="close-x" id="modal-close">✕</button></div>
+      <div class="modal-body">
+        <div class="field"><label class="field-label">Line</label>
+          <input list="line-list" id="rf-line" placeholder="e.g. QM Works">
+          <datalist id="line-list">${LINE_OPTIONS.map(l=>`<option value="${esc(l)}">`).join("")}</datalist>
+        </div>
+        <div class="field"><label class="field-label">Task</label><input type="text" id="rf-task"></div>
+        <div class="field"><label class="field-label">Sub-Task</label><textarea id="rf-subtask"></textarea></div>
+        <div class="row-2">
+          <div class="field"><label class="field-label">Recurrence Type</label>
+            <select id="rf-type"><option value="Daily">Daily</option><option value="Weekly">Weekly</option><option value="Monthly">Monthly</option></select>
+          </div>
+          <div class="field" id="rf-detail-wrap">
+            <label class="field-label" id="rf-detail-label">Day of Week</label>
+            <select id="rf-detail"><option>Sunday</option><option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option><option>Friday</option><option>Saturday</option></select>
+          </div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label class="field-label">Start From</label><input type="date" id="rf-startfrom" value="${todayStr()}"></div>
+          <div class="field"><label class="field-label">Status in Master</label>
+            <select id="rf-status"><option value="Pending">Pending</option><option value="Running">Running</option></select>
+          </div>
+        </div>
+        <label class="checkbox-row"><input type="checkbox" id="rf-star" checked> Priority ★ (auto-appears in Today's Work)</label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" id="modal-cancel">Cancel</button>
+        <button class="btn btn-primary" id="modal-save-rec">Add Recurring Task</button>
+      </div>
+    </div>`);
+  document.getElementById('modal-close').onclick = closeModal;
+  document.getElementById('modal-cancel').onclick = closeModal;
+  const typeSel = document.getElementById('rf-type');
+  typeSel.onchange = () => {
+    const wrap = document.getElementById('rf-detail-wrap');
+    const label = document.getElementById('rf-detail-label');
+    if(typeSel.value === 'Weekly'){
+      wrap.style.display = ''; label.textContent = 'Day of Week';
+      document.getElementById('rf-detail').outerHTML = `<select id="rf-detail"><option>Sunday</option><option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option><option>Friday</option><option>Saturday</option></select>`;
+    } else if(typeSel.value === 'Monthly'){
+      wrap.style.display = ''; label.textContent = 'Date of Month';
+      document.getElementById('rf-detail').outerHTML = `<input type="number" id="rf-detail" min="1" max="31" value="1">`;
+    } else { wrap.style.display = 'none'; }
+  };
+  document.getElementById('modal-save-rec').onclick = () => {
+    const line = document.getElementById('rf-line').value.trim();
+    const task = document.getElementById('rf-task').value.trim();
+    const subtask = document.getElementById('rf-subtask').value.trim();
+    const type = document.getElementById('rf-type').value;
+    const detailEl = document.getElementById('rf-detail');
+    const detail = detailEl ? detailEl.value : "";
+    const startFrom = document.getElementById('rf-startfrom').value;
+    const status = document.getElementById('rf-status').value;
+    const starred = document.getElementById('rf-star').checked;
+    if(!line || !task){ toast("Please enter at least a Line and Task."); return; }
+    state.recurring.push({
+      id: uid("R"), line, task, subtask, type,
+      dayOfWeek: type==='Weekly' ? detail : "",
+      dateOfMonth: type==='Monthly' ? parseInt(detail)||1 : "",
+      starred, active: true, startFrom, lastAdded: null, timesAdded: 0, notes: "", status
+    });
+    save();
+    closeModal();
+    render();
+    toast("✅ Recurring task added.");
+  };
+}
+
+function openExportModal(){
+  const firstOfMonth = todayStr().slice(0,8) + "01";
+  let fmt = "xlsx";
+  openModal(`
+    <div class="modal">
+      <div class="modal-header"><h3>📤 Export Task List</h3><button class="close-x" id="modal-close">✕</button></div>
+      <div class="modal-body">
+        <div class="field"><label class="field-label">From Date (Completed tasks on or after)</label><input type="date" id="ex-from" value="${firstOfMonth}"></div>
+        <div class="field"><label class="field-label">To Date (Completed tasks on or before)</label><input type="date" id="ex-to" value="${todayStr()}"></div>
+        <div class="fmt-row">
+          <div class="fmt-btn selected" id="fmt-xlsx" data-fmt="xlsx">📊 Excel (.xlsx)</div>
+          <div class="fmt-btn" id="fmt-pdf" data-fmt="pdf">📄 PDF</div>
+        </div>
+        <div class="info-box">
+          ✅ <b>Completed tasks</b> — included if End Date is within the selected range.<br>
+          🔵 <b>Running tasks</b> — always included.<br>
+          🟡 <b>Pending tasks</b> — always included.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" id="modal-cancel">Cancel</button>
+        <button class="btn btn-primary" id="modal-do-export">⬇️ Export Now</button>
+      </div>
+    </div>`);
+  document.getElementById('modal-close').onclick = closeModal;
+  document.getElementById('modal-cancel').onclick = closeModal;
+  document.getElementById('fmt-xlsx').onclick = () => { fmt='xlsx'; document.getElementById('fmt-xlsx').classList.add('selected'); document.getElementById('fmt-pdf').classList.remove('selected'); };
+  document.getElementById('fmt-pdf').onclick = () => { fmt='pdf'; document.getElementById('fmt-pdf').classList.add('selected'); document.getElementById('fmt-xlsx').classList.remove('selected'); };
+  document.getElementById('modal-do-export').onclick = () => {
+    const from = document.getElementById('ex-from').value;
+    const to = document.getElementById('ex-to').value;
+    if(!from || !to){ toast("Please select both dates."); return; }
+    if(from > to){ toast("From date cannot be after To date."); return; }
+    if(fmt === 'xlsx') doExportExcel(from, to); else doExportPDF(from, to);
+    closeModal();
+  };
+}
+
+/* ── Event binding ─────────────────────────────────────── */
+function bindGlobalEvents(){
+  document.querySelectorAll('.tab').forEach(el => { el.onclick = () => { activeTab = el.dataset.tab; render(); }; });
+  const runBtn = document.getElementById('btn-run-morning'); if(runBtn) runBtn.onclick = runRecurringNow;
+  const expBtn = document.getElementById('btn-export-open'); if(expBtn) expBtn.onclick = openExportModal;
+  const logoutBtn = document.getElementById('btn-logout');
+  if(logoutBtn) logoutBtn.onclick = () => { if(confirm("Log out of Task Tracker?")){ auth.signOut(); } };
+
+  const addBtn = document.getElementById('btn-add-task'); if(addBtn) addBtn.onclick = openAddTaskModal;
+  const clearTasksBtn = document.getElementById('btn-clear-tasks');
+  if(clearTasksBtn) clearTasksBtn.onclick = () => { if(confirm("Delete ALL tasks in your Master Tracker? This also clears Today's Work and cannot be undone.")){ clearAllTasks(); render(); toast("🗑 All tasks deleted."); } };
+  const filterLine = document.getElementById('filter-line'); if(filterLine) filterLine.onchange = () => { masterFilterLine = filterLine.value; render(); };
+  const filterStatus = document.getElementById('filter-status'); if(filterStatus) filterStatus.onchange = () => { masterFilterStatus = filterStatus.value; render(); };
+  const searchBox = document.getElementById('master-search');
+  if(searchBox){ searchBox.oninput = () => { masterSearch = searchBox.value; }; searchBox.onkeyup = (e) => { if(e.key==='Enter') render(); }; searchBox.onblur = () => render(); }
+  const hideCompleted = document.getElementById('hide-completed'); if(hideCompleted) hideCompleted.onchange = () => { state.hideCompleted = hideCompleted.checked; save(); render(); };
+
+  document.querySelectorAll('[data-action="status"]').forEach(el => { el.onchange = () => { updateStatus(el.dataset.id, el.value); render(); }; });
+  document.querySelectorAll('[data-action="star"]').forEach(el => { el.onclick = () => { toggleStar(el.dataset.id); render(); }; });
+  document.querySelectorAll('[data-action="notes"]').forEach(el => { el.onblur = () => { updateNotes(el.dataset.id, el.value); }; });
+  document.querySelectorAll('[data-action="delete"]').forEach(el => { el.onclick = () => { if(confirm("Delete this task permanently?")){ deleteTask(el.dataset.id); render(); } }; });
+  document.querySelectorAll('.end-date-input').forEach(el => { el.onchange = () => { updateEndDate(el.dataset.id, el.value); }; });
+
+  const markAllBtn = document.getElementById('btn-mark-all');
+  if(markAllBtn) markAllBtn.onclick = () => { if(confirm("Mark ALL tasks in Today's Work as Completed?")){ markAllTodayCompleted(); render(); } };
+
+  const logSearchBox = document.getElementById('log-search');
+  if(logSearchBox){ logSearchBox.oninput = () => { logSearch = logSearchBox.value; }; logSearchBox.onkeyup = (e) => { if(e.key==='Enter') render(); }; logSearchBox.onblur = () => render(); }
+  const clearLogBtn = document.getElementById('btn-clear-log');
+  if(clearLogBtn) clearLogBtn.onclick = () => { if(confirm("Clear the entire Daily Log? This cannot be undone.")){ clearAllLog(); render(); toast("🗑 Daily Log cleared."); } };
+
+  const addRecBtn = document.getElementById('btn-add-recurring'); if(addRecBtn) addRecBtn.onclick = openAddRecurringModal;
+  const runRecBtn = document.getElementById('btn-run-recurring'); if(runRecBtn) runRecBtn.onclick = runRecurringNow;
+  const clearRecBtn = document.getElementById('btn-clear-recurring');
+  if(clearRecBtn) clearRecBtn.onclick = () => { if(confirm("Delete ALL recurring task definitions?")){ clearAllRecurring(); render(); toast("🗑 All recurring tasks deleted."); } };
+  document.querySelectorAll('[data-raction="star"]').forEach(el => { el.onclick = () => { const r = state.recurring.find(x=>x.id===el.dataset.rid); if(r){ r.starred=!r.starred; save(); render(); } }; });
+  document.querySelectorAll('[data-raction="active"]').forEach(el => { el.onchange = () => { const r = state.recurring.find(x=>x.id===el.dataset.rid); if(r){ r.active=el.checked; save(); render(); } }; });
+  document.querySelectorAll('[data-raction="delete"]').forEach(el => { el.onclick = () => { if(confirm("Delete this recurring task?")){ state.recurring = state.recurring.filter(x=>x.id!==el.dataset.rid); save(); render(); } }; });
+}
+
+/* ── Login / Signup screen ─────────────────────────────── */
+function renderLogin(errorMsg){
+  const app = document.getElementById('app');
+  const isSignup = loginMode === "signup";
+  app.innerHTML = `
+  <div class="login-wrap">
+    <div class="login-card">
+      <div class="icon">🏭</div>
+      <h1>Task Tracker</h1>
+      <div class="tag">${isSignup ? "Create your own private account" : "Sign in to your account"}</div>
+      <div class="login-error ${errorMsg ? 'show' : ''}" id="login-error">${esc(errorMsg||"")}</div>
+      <div class="field"><label class="field-label">Email</label><input type="email" id="li-email" placeholder="you@example.com" autocomplete="username"></div>
+      <div class="field"><label class="field-label">Password</label><input type="password" id="li-password" placeholder="••••••••" autocomplete="${isSignup?'new-password':'current-password'}"></div>
+      ${isSignup ? `<div class="field"><label class="field-label">Confirm Password</label><input type="password" id="li-password2" placeholder="••••••••" autocomplete="new-password"></div>` : ""}
+      <button class="btn btn-primary login-btn" id="li-submit" ${authBusy?'disabled':''}>${authBusy ? "Please wait…" : (isSignup ? "Create Account" : "Log In")}</button>
+      <div class="login-toggle">${isSignup ? `Already have an account? <a id="li-switch">Log in</a>` : `New here? <a id="li-switch">Create an account</a>`}</div>
+    </div>
+  </div>`;
+
+  document.getElementById('li-switch').onclick = () => { loginMode = isSignup ? "login" : "signup"; renderLogin(); };
+
+  const submit = async () => {
+    if(authBusy) return;
+    const email = document.getElementById('li-email').value.trim();
+    const password = document.getElementById('li-password').value;
+    if(!email || !password){ renderLogin("Please enter both email and password."); return; }
+
+    if(isSignup){
+      const password2 = document.getElementById('li-password2').value;
+      if(password !== password2){ renderLogin("Passwords do not match."); return; }
+      authBusy = true; renderLogin();
+      try{ await auth.createUserWithEmailAndPassword(email, password); }
+      catch(e){ authBusy = false; renderLogin(friendlyAuthError(e)); return; }
+      // onAuthStateChanged will pick up the new session and load/init state
+    } else {
+      authBusy = true; renderLogin();
+      try{ await auth.signInWithEmailAndPassword(email, password); }
+      catch(e){ authBusy = false; renderLogin(friendlyAuthError(e)); return; }
+    }
+  };
+  document.getElementById('li-submit').onclick = submit;
+  document.getElementById('li-password').onkeyup = (e) => { if(e.key === 'Enter') submit(); };
+  if(isSignup) document.getElementById('li-password2').onkeyup = (e) => { if(e.key === 'Enter') submit(); };
+}
+
+/* ── Setup-needed screen (shown if firebaseConfig still has placeholders) ── */
+function renderSetupNeeded(){
+  const app = document.getElementById('app');
+  app.innerHTML = `
+  <div class="login-wrap">
+    <div class="setup-card">
+      <h1>🔧 One-time setup needed</h1>
+      <p class="muted" style="margin-top:0;">This app uses a free Firebase project for login + cloud storage, so everyone's data stays private and syncs across devices. Connect it once:</p>
+      <ol>
+        <li>Go to <b>console.firebase.google.com</b> → <b>Add project</b> (free) → give it any name.</li>
+        <li>In the project: <b>Build → Authentication → Get started → Sign-in method → Email/Password → Enable</b>.</li>
+        <li><b>Build → Firestore Database → Create database</b> → start in <b>test mode</b> (or use the rules below).</li>
+        <li>Go to <b>Project settings (⚙) → General → Your apps → Web (&lt;/&gt;)</b> → register an app → copy the <code>firebaseConfig</code> object.</li>
+        <li>Open this HTML file in a text editor, find <code>const firebaseConfig = { ... }</code> near the top of the <code>&lt;script&gt;</code>, and paste your values in. Save and re-upload/re-publish the file.</li>
+      </ol>
+      <p class="muted">Recommended Firestore security rules (Firestore → Rules tab):</p>
+      <pre>rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /taskTrackerUsers/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}</pre>
+      <p class="muted">This keeps every user's data readable only by that same logged-in user — nobody can see anyone else's tracker.</p>
+    </div>
+  </div>`;
+}
+
+/* ── Boot ──────────────────────────────────────────────── */
+function boot(){
+  if(!FIREBASE_CONFIGURED){ renderSetupNeeded(); return; }
+
+  auth.onAuthStateChanged(async (user) => {
+    if(user){
+      currentUser = user;
+      await loadState();
+      maybeRunAutomation();
+      render();
+    } else {
+      currentUser = null;
+      state = null;
+      authBusy = false;
+      loginMode = "login";
+      renderLogin();
+    }
+  });
+
+  setInterval(() => {
+    const clockEl = document.querySelector('.clock');
+    if(clockEl){ const now = nowDhaka(); clockEl.textContent = `🕐 ${dhakaDateStr(now)} ${dhakaTimeStr(now)} (Dhaka)`; }
+  }, 30000);
+  setInterval(() => { if(currentUser) maybeRunAutomation(); }, 60000);
+}
+boot();
+</script>
+</body>
+</html>
